@@ -58,13 +58,17 @@ Use this when the team reads Slack and won't open a page. The post is complete w
        if digest["numbers"]:
            lines += ["*Numbers*", *(f"• {_number(number)}" for number in digest["numbers"])]
        end = [f"<{page}|Open the digest>"] if page else []
-       room = limit - sum(len(line) + 1 for line in end) - len("_9999 more lines didn't fit._\n")
+       most = room = limit - sum(len(line) + 1 for line in end) - len("_9999 more lines didn't fit._\n")
        shown: list[str] = []
-       while len(shown) < len(lines) and len(lines[len(shown)]) + 1 <= room:
-           room -= len(lines[len(shown)]) + 1
-           shown.append(lines[len(shown)])
+       for line in lines:
+           if len(line) + 1 > most:
+               continue  # No message has room for it, so the others go on without it.
+           if len(line) + 1 > room:
+               break
+           room -= len(line) + 1
+           shown.append(line)
        if left := len(lines) - len(shown):
-           shown.append(f"_{left} more lines didn't fit._")
+           shown.append(f"_{left} more line{'' if left == 1 else 's'} didn't fit._")
        return "\n".join([*shown, *end])
 
 
@@ -83,7 +87,8 @@ Use this when the team reads Slack and won't open a page. The post is complete w
        return text.replace("://", ":\u200b//").replace("www.", "www\u200b.")
    ```
 
-3. New file `integrations/slack.py`. `post_once` looks for the message before it posts, so a task that runs again doesn't post twice.
+3. New file `integrations/slack.py`. `post_once` looks for the message before it posts, so a task that runs again doesn't
+   post twice. With `update` it then brings the message up to date: the digest that is written again, and saved, can hold more than the first.
 
    ```python
    """Slack, through Cayu's connector: the one message a digest posts."""
@@ -134,7 +139,7 @@ Use this when the team reads Slack and won't open a page. The post is complete w
            return {"problem": "Slack isn't connected. The README says how to connect it."}
        text = slack_text(digest, PAGE_URL, MAX_SINGLE_MESSAGE_CHARACTERS)
        try:
-           await post_once(slack, channel, text, key=key, since=since, mrkdwn=True, unfurl_links=False)
+           await post_once(slack, channel, text, key=key, since=since, update=True, mrkdwn=True, unfurl_links=False)
        except (SlackError, SlackLookupIncomplete, ConnectionCallError, LookupError, ValueError) as error:
            return {"problem": str(error)}
        return {"problem": None}
@@ -187,7 +192,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from cayu.connectors.slack.testing import FakeSlack
 
-from domain.digest import Done, Number, SourceRead, Stuck, build_digest, window_for
+from domain.digest import Done, Gap, Number, SourceRead, Stuck, build_digest, window_for
 from domain.slack import slack_text
 from integrations import slack as integration
 
@@ -227,11 +232,21 @@ def test_a_long_digest_fits_and_says_what_is_missing():
     assert len(text) <= 4000 and "more lines didn't fit" in text and text.endswith("|Open the digest>")
 
 
-def test_a_digest_is_posted_once_even_when_its_task_runs_again(fake):
-    for _ in range(2):
-        sent = asyncio.run(integration.post_digest("C1", _digest(), key="test/one", since=fake.now() - timedelta(hours=1)))
+def test_a_line_too_long_for_any_message_leaves_the_others():
+    gap = Gap(what="not all checks were read: " + ", ".join(f"T-{n}" for n in range(1000)), reason="r")
+    stuck = Stuck(ref="T-1", url="https://example.com/1", why="no answer", who=("ana",), since=NOW)
+    windows = {"desk": window_for("desk", None, now=NOW, first=NOW)}
+    digest = build_digest([SourceRead(name="desk", stuck=(stuck,), gaps=(gap,))], windows, None, now=NOW)
+    text = slack_text(digest | {"brief": {"text": None, "problem": None}}, None, 4000)
+    assert "*ana*" in text and "|T-1>" in text and text.endswith("_1 more line didn't fit._")
+
+
+def test_when_its_task_runs_again_the_one_message_says_what_is_saved(fake):
+    for count in (1, 2):
+        sent = asyncio.run(integration.post_digest("C1", _digest(count), key="test/one", since=fake.now() - timedelta(hours=1)))
         assert sent == {"problem": None}
-    assert len(fake.posts) == 1 and not fake.unanswered
+    [post] = fake.posts
+    assert "|T-1>" in fake.channel("C1").message(post.ts)["text"] and not fake.unanswered
 
 
 def test_a_refusal_is_a_problem_and_not_an_error(fake):

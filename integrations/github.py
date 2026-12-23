@@ -22,8 +22,9 @@ from domain.pulls import Merged, OpenPull, RepositoryRead, people
 
 NOTHING_READ = "nothing in it could be read"
 NOT_CONNECTED = "GitHub isn't connected. The README says how to connect it."
-#: What an installed GitHub App has to be allowed.
-READ = {"checks": "read", "metadata": "read", "pull_requests": "read", "statuses": "read"}
+#: What an installed GitHub App has to be allowed. No file is read: GitHub asks for `contents` before
+#: it says which branch is the default.
+READ = {"checks": "read", "contents": "read", "metadata": "read", "pull_requests": "read", "statuses": "read"}
 #: Every page is read: GitHub's own rate limit is the only one.
 ALL_PAGES = sys.maxsize
 #: GitHub's words for "a merge would be accepted" (`unstable`: a check that isn't required
@@ -122,8 +123,11 @@ async def _open(gh: GitHubClient, name: str, gaps: list[Gap]) -> tuple[OpenPull,
 
 
 def open_pull(pull: PullRequestFacts) -> OpenPull:
-    failed = [check for check in pull.checks.failed if check.conclusion != "action_required"]
-    held = [check for check in pull.checks.failed if check.conclusion == "action_required"]
+    held = {check.name for check in pull.checks.failed if check.conclusion == "action_required"}
+    failed = {check.name for check in pull.checks.failed if check.conclusion not in ("action_required", "cancelled")}
+    # GitHub keeps a cancelled check beside those of a later run. Nothing read here says whether that run
+    # was of the same workflow, so it is never taken for one that has passed since.
+    cancelled = {check.name for check in pull.checks.failed if check.conclusion == "cancelled"} - failed
     asked = set(pull.requested_reviewers)
     others = [review for review in pull.reviews if review.author != pull.author]
     standing = [review for review in pull.latest_reviews if review.author != pull.author]
@@ -134,6 +138,8 @@ def open_pull(pull: PullRequestFacts) -> OpenPull:
     commented = [review for review in others if review.state == "COMMENTED" and people(review.author)]
     # The ones `waiting_for` goes by, in its order: another review doesn't make the wait any shorter.
     behind = wanted or approved or commented
+    # The list is oldest first, so each one's last review stays.
+    again = {review.author: review.submitted_at for review in pull.reviews if review.author in asked and review.submitted_at}
     return OpenPull(
         number=pull.number,
         title=pull.title,
@@ -143,10 +149,12 @@ def open_pull(pull: PullRequestFacts) -> OpenPull:
         draft=pull.draft,
         assignees=pull.assignees,
         conflict=pull.mergeable is False,
-        failed_checks=tuple(sorted({check.name for check in failed})),
-        held_checks=tuple(sorted({check.name for check in held})),
+        failed_checks=tuple(sorted(failed)),
+        cancelled_checks=tuple(sorted(cancelled)),
+        held_checks=tuple(sorted(held)),
         checks_running=bool(pull.checks.running),
         asked=(*pull.requested_reviewers, *(f"{team} (team)" for team in pull.requested_teams)),
+        asked_since=again,
         approved_by=tuple(review.author for review in approved),
         changes_wanted_by=tuple(review.author for review in wanted),
         commented_by=people(*(review.author for review in commented)),

@@ -57,7 +57,7 @@ query Issues($filter: IssueFilter!, $after: String) {
 
 Send it as a `POST` to `/graphql` at `https://api.linear.app`. A personal key goes in the `authorization` header as it is, without "Bearer". Filters are like
 `{"team": {"key": {"eq": "ENG"}}, "state": {"type": {"eq": "started"}}}`, and `completedAt` takes `gte` and `lt`. Linear can answer 200 with `errors` in the
-body: that is a gap too. `project` is the item's `group`.
+body: that is a gap too, as is an answer that isn't JSON. `project` is the item's `group`.
 
 ## A search that is behind
 

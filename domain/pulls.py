@@ -5,7 +5,8 @@ else by "stuck" changes it there, with a case in `tests/test_pulls.py`."""
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from datetime import datetime
 
 from configuration.digest import DAYS_OFF, PROJECTS, REVIEW_DAYS, TIMEZONE, WEEKEND
@@ -33,11 +34,16 @@ class OpenPull:
     assignees: tuple[str, ...] = ()
     conflict: bool = False
     failed_checks: tuple[str, ...] = ()
+    #: Checks that were cancelled. One may have passed in a later run since: GitHub's list doesn't tell.
+    cancelled_checks: tuple[str, ...] = ()
     #: Checks GitHub won't start until a maintainer allows them, as for a first contribution.
     held_checks: tuple[str, ...] = ()
     checks_running: bool = False
     #: The people and teams asked for a review who haven't given one since.
     asked: tuple[str, ...] = ()
+    #: The last review of each of them who gave one before. The wait for that person starts there, and for
+    #: anyone else at the opening: GitHub's list doesn't say when they were asked.
+    asked_since: Mapping[str, datetime] = field(default_factory=dict)
     approved_by: tuple[str, ...] = ()
     changes_wanted_by: tuple[str, ...] = ()
     commented_by: tuple[str, ...] = ()
@@ -62,8 +68,8 @@ class Waiting:
     why: str
     #: The people or teams it waits for. Empty: nobody has it.
     who: tuple[str, ...]
-    #: Since that review if it waits because of one, else since it was opened: GitHub's list
-    #: doesn't say when a conflict came up or a review was asked for.
+    #: Since that review if it waits because of one, or for another from the same person, else since it was
+    #: opened: GitHub's list doesn't say when a conflict came up or a review was asked for.
     since: datetime
 
 
@@ -87,6 +93,8 @@ def waiting_for(pull: OpenPull, now: datetime) -> Waiting | None:
         problems.append("conflicts with the branch it goes into")
     if pull.failed_checks:
         problems.append(f"failing checks: {', '.join(pull.failed_checks)}")
+    if pull.cancelled_checks:
+        problems.append(f"cancelled checks: {', '.join(pull.cancelled_checks)}")
     if problems:
         return Waiting("; ".join(problems), owner, pull.opened_at)
     if pull.changes_wanted_by:
@@ -98,8 +106,14 @@ def waiting_for(pull: OpenPull, now: datetime) -> Waiting | None:
     if pull.approved_by and (pull.mergeable or not asked):
         return None if pull.checks_running else Waiting("approved, but not merged", owner, reviewed)
     if asked:
-        waited = working_days(pull.opened_at, now, TIMEZONE, weekend=WEEKEND, off=DAYS_OFF)
-        return Waiting("waiting for a review", asked, pull.opened_at) if waited >= REVIEW_DAYS else None
+        starts = {name: pull.asked_since.get(name, pull.opened_at) for name in asked}
+        # Only those whose own time is up: the others aren't late.
+        late = {
+            name: since
+            for name, since in starts.items()
+            if working_days(since, now, TIMEZONE, weekend=WEEKEND, off=DAYS_OFF) >= REVIEW_DAYS
+        }
+        return Waiting("waiting for a review", tuple(late), min(late.values())) if late else None
     if pull.commented_by:
         return Waiting(f"{', '.join(pull.commented_by)} left review comments", owner, reviewed)
     return Waiting("nobody has been asked to review it", owner, pull.opened_at)

@@ -9,6 +9,7 @@ repositories.
 ## What this agent holds
 
 - A GitHub key, from its environment or from a Cayu Cloud connection. The client it uses refuses every write.
+  A GitHub App's key can read the code too: GitHub asks for that permission before it names the default branch. The digest asks for no file.
 - Titles, logins and links from the repositories it reads, in its own database. Anyone who can open its
   page can see them, whatever they can see on GitHub.
 - The model provider you choose receives those facts, never the code or the key.

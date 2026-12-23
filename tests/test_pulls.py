@@ -35,12 +35,19 @@ def _pull(**facts):
         ),
         ({"failed_checks": ("lint", "test"), "approved_by": ("ben",)}, Waiting("failing checks: lint, test", ("ana",), OPENED)),
         ({"failed_checks": ("test",), "assignees": ("cleo",)}, Waiting("failing checks: test", ("cleo",), OPENED)),
+        ({"cancelled_checks": ("test",), "approved_by": ("ben",)}, Waiting("cancelled checks: test", ("ana",), OPENED)),
+        ({"failed_checks": ("lint",), "cancelled_checks": ("test",)}, Waiting("failing checks: lint; cancelled checks: test", ("ana",), OPENED)),
         # A bot can't act on its own pull request, so nobody has it until someone is assigned.
         ({"failed_checks": ("test",), "author": "updates[bot]"}, Waiting("failing checks: test", (), OPENED)),
         ({"failed_checks": ("test",), "author": "ghost"}, Waiting("failing checks: test", (), OPENED)),
         ({"changes_wanted_by": ("ben",), "approved_by": ("cleo",)}, Waiting("ben asked for changes", ("ana",), REVIEWED)),
         ({"held_checks": ("test",)}, Waiting("a maintainer has to allow its checks to run", (), OPENED)),
         ({"asked": ("ben", "core (team)")}, Waiting("waiting for a review", ("ben", "core (team)"), OPENED)),
+        ({"asked": ("ben",), "asked_since": {"ben": REVIEWED}}, Waiting("waiting for a review", ("ben",), REVIEWED)),
+        ({"asked": ("ben",), "asked_since": {"ben": NOW - timedelta(hours=2)}}, None),
+        # Each has their own time: ben reviewed two hours ago, cleo never has.
+        ({"asked": ("ben", "cleo"), "asked_since": {"ben": NOW - timedelta(hours=2)}}, Waiting("waiting for a review", ("cleo",), OPENED)),
+        ({"asked": ("ben", "cleo"), "asked_since": {"ben": REVIEWED}}, Waiting("waiting for a review", ("ben", "cleo"), OPENED)),
         ({"asked": ("ben", "helper[bot]")}, Waiting("waiting for a review", ("ben",), OPENED)),
         # Still asked, but the repository's rules are met without that review.
         ({"asked": ("ben",), "approved_by": ("cleo",), "mergeable": True}, Waiting("approved, but not merged", ("ana",), REVIEWED)),

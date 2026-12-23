@@ -134,6 +134,25 @@ def test_each_fact_about_an_open_pull_request():
     assert comments.commented_by == ("cleo",)
 
 
+def test_a_cancelled_check_is_named_as_that_even_beside_one_that_passed():
+    def read(*checks):
+        [pull] = _read(_github(opened=[_node(1, checks=list(checks))])).open
+        return pull.failed_checks, pull.cancelled_checks
+
+    cancelled = _check("test", "CANCELLED")
+    # The one that passed may be another workflow's, so the cancelled one is never dropped.
+    assert read(cancelled, _check("test", "SUCCESS")) == ((), ("test",))
+    assert read(cancelled, _check("lint", "FAILURE")) == (("lint",), ("test",))
+    assert read(cancelled, _check("test", "FAILURE")) == (("test",), ())
+
+
+def test_each_reviewer_asked_again_waits_from_their_own_last_review():
+    ben, cleo = ({"__typename": "User", "login": name} for name in ("ben", "cleo"))
+    reviews = [("ben", "COMMENTED"), ("ben", "CHANGES_REQUESTED"), ("dan", "COMMENTED")]
+    [pull] = _read(_github(opened=[_node(1, reviews=reviews, asked=[ben, cleo])])).open
+    assert pull.asked == ("ben", "cleo") and pull.asked_since == {"ben": datetime(2026, 1, 11, tzinfo=UTC)}
+
+
 def test_what_was_read_in_part_is_a_gap():
     partly = _node(1)
     partly["commits"]["nodes"][0]["commit"]["statusCheckRollup"]["contexts"]["totalCount"] = 150
@@ -185,3 +204,5 @@ def test_the_client_refuses_every_write(monkeypatch):
     for name in ("GITHUB_APP_ID", "GITHUB_APP_PRIVATE_KEY"):
         monkeypatch.delenv(name, raising=False)
     assert github.connect().read_only and all(level == "read" for level in github.READ.values())
+    # Without it GitHub refuses to name the default branch, and nothing of the repository is read.
+    assert github.READ["contents"] == "read"

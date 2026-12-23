@@ -72,8 +72,14 @@ Copy `.env.example` to `.env`, which git ignores, and set:
 - `DIGEST_REPOSITORIES`: the repositories to read, such as `example/web,example/api`.
 - `GITHUB_TOKEN`: if you use GitHub's command line, `gh auth token` prints one that works for every repository you can read. Fine-grained
   tokens have no permission for checks, so with one the digest can't tell which checks fail. For a narrower key, use a GitHub App
-  (`GITHUB_APP_ID` and `GITHUB_APP_PRIVATE_KEY`) that may read checks, commit statuses and pull requests.
+  (`GITHUB_APP_ID` and `GITHUB_APP_PRIVATE_KEY`) that may read checks, commit statuses, contents and pull requests.
+  The digest reads no files, but without "contents" GitHub doesn't say which branch is the default, and nothing of the repository is read.
 - `CAYU_PROVIDER` and that provider's key, for the opening, if you want one. OpenRouter also needs `CAYU_MODEL`, and Cayu Gateway `CAYU_GATEWAY_BASE_URL`.
+
+If your pull requests ask a team for a review, a GitHub App also needs the organization's "Members" permission, to read. Without it GitHub
+refuses the team's name, and the digest says that the repository's open pull requests couldn't be read. Give the App that permission and
+add `"members": "read"` to `READ` in `integrations/github.py`. This hasn't been tried on a real account. A GitHub connection on Cayu Cloud
+takes permissions for repositories only, so there it can't be given this one.
 
 Then run these two, each in its own terminal, for as long as you want digests. Restart both after a change.
 
@@ -102,6 +108,10 @@ spent is in the Developer dashboard, linked from the page.
 - It only reads. Nothing is sent anywhere: you open the page. The recipes for Slack and email change that.
 - It covers open pull requests, and those merged into the default branch. Issues, and commits pushed without a pull request, aren't covered.
 - The help desk's number in the example is made up, to show that a digest can hold numbers. The GitHub part only counts what is open.
+- A wait for a review counts from the reviewer's own last review, or from when the pull request was opened if they gave none: GitHub's list
+  doesn't say when someone was asked. For a reviewer who was asked late, the wait shown is too long.
+- A cancelled check stays listed, as cancelled, even when a later run has passed: from what is read it can't tell whether that was the same
+  workflow. A new commit clears it.
 - It names people by their GitHub login, and never asks a bot to act.
 
 ## Put it on Cayu Cloud
@@ -114,15 +124,15 @@ uv run cayu cloud deploy .
 
 A model from Cayu Cloud's Gateway writes the opening. It needs no key, but it is paid for: take `CAYU_PROVIDER` out of
 `cayu-cloud.toml` first if you don't want that. Then connect GitHub, through a GitHub App of yours that is
-installed on the repositories, and name them:
+installed on the repositories, and name them. Keep the App's key in `data/`, which git ignores:
 
 <!-- new-user-test: skip needs a Cayu Cloud account and a GitHub App -->
 ```bash
 uv run cayu cloud connections add github-app --name team-github \
-  --credential app_id=YOUR_APP_ID --credential private_key=@app.private-key.pem
+  --credential app_id=YOUR_APP_ID --credential private_key=@data/app.private-key.pem
 uv run cayu cloud connections bind github team-github --application cayu-digest-starter \
   --repository example/web --repository example/api \
-  --scope checks:read --scope metadata:read \
+  --scope checks:read --scope contents:read --scope metadata:read \
   --scope pull_requests:read --scope statuses:read
 uv run cayu cloud env set DIGEST_REPOSITORIES=example/web,example/api --application cayu-digest-starter
 ```

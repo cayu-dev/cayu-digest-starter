@@ -178,7 +178,8 @@ The example comments on a pull request that has waited for a review for a week.
            arguments = {
                "repository": repository,
                "number": int(number),
-               "text": f"This has waited for a review since {item['since'][:10]}.",
+               # No date: the reviewer may have been asked later than `since`, which GitHub's list doesn't say.
+               "text": "This still waits for a review.",
            }
            await app.propose_tool_call(task_type, "remind", arguments, session_id=session_id)
    ```

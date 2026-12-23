@@ -112,6 +112,16 @@ Read the service's own current API documentation before you write a request. If 
        pass
 
 
+   #: The last three: an answer that isn't JSON, such as a page about maintenance, or lacks a field.
+   UNREADABLE = (ConnectionCallError, HelpDeskError, ValueError, KeyError, TypeError)
+
+
+   def _reason(error: Exception) -> str:
+       # Only our own words: the others could repeat a ticket.
+       known = isinstance(error, (ConnectionCallError, HelpDeskError))
+       return str(error) if known else "The help desk's answer wasn't in the form we know."
+
+
    def connect(url: str) -> ConnectionClient:
        key = os.environ.get("HELP_DESK_TOKEN", "").strip()
        return LocalConnections({"desk": LocalSlot(url, {"authorization": f"Bearer {key}"} if key else {})})
@@ -123,16 +133,16 @@ Read the service's own current API documentation before you write a request. If 
        try:
            tickets = [_ticket(found) for found in await _tickets(desk, status="open")]
            waiting = tuple(found for ticket in tickets if (found := stuck(ticket, now)))
-       except (ConnectionCallError, HelpDeskError) as error:
-           gaps.append(Gap(what="open tickets couldn't be read", reason=str(error)))
+       except UNREADABLE as error:
+           gaps.append(Gap(what="open tickets couldn't be read", reason=_reason(error)))
        try:
            solved = await _tickets(desk, solved_from=window.since, solved_to=window.until)
            # The same days in earlier weeks, so that a Monday is compared with Mondays.
            weeks = [timedelta(weeks=n) for n in range(WEEKS + 1)]
            new, *earlier = [await _topics(desk, window.since - ago, window.until - ago) for ago in weeks]
            numbers = (Number(name="Solved", count=len(solved)), *new_by_topic(new, earlier))
-       except (ConnectionCallError, HelpDeskError) as error:
-           gaps.append(Gap(what="solved and new tickets couldn't be counted", reason=str(error)))
+       except UNREADABLE as error:
+           gaps.append(Gap(what="solved and new tickets couldn't be counted", reason=_reason(error)))
        # What was solved is only counted here, so a count that failed is caught up by the next digest.
        read_to = window.since if numbers is None else None
        return SourceRead(name=NAME, stuck=waiting, numbers=numbers, gaps=tuple(gaps), read_to=read_to)
@@ -314,6 +324,12 @@ def test_what_cannot_be_read_is_a_gap_and_the_rest_stands():
     read = _read(lambda asked: _page(_ticket(1)) if "status" in asked else httpx.Response(503, text="Rosa Marlowe"))
     assert len(read.stuck) == 1 and read.numbers is None and read.read_to == NOW - timedelta(days=1)
     assert "503" in read.gaps[0].reason and "Rosa" not in repr(read)
+
+
+@pytest.mark.parametrize("body", ["<html>Rosa Marlowe</html>", "null", '{"tickets": [{"waiting_since": "Rosa"}], "next_page": null}'])
+def test_an_answer_in_another_form_is_a_gap_too(body):
+    read = _read(lambda asked: httpx.Response(200, text=body))
+    assert read.stuck is None and "wasn't in the form" in read.gaps[0].reason and "Rosa" not in repr(read)
 
 
 def test_half_a_setting_is_an_error(monkeypatch):
