@@ -1,10 +1,10 @@
 [project]
 name = "cayu-digest-starter"
-version = "0.1.1"
+version = "0.1.2"
 description = "An agent that tells a team twice a day what shipped, what is stuck and who needs to act."
 license = "Apache-2.0"
 requires-python = ">=3.11"
-dependencies = ["cayu[otel,postgres,server]==0.32.0"]
+dependencies = ["cayu[otel,postgres,server]==0.33.0"]
 
 # The test tools are in [dependency-groups].dev, which `uv sync` and `uv run`
 # install by default. This empty extra keeps `uv sync --extra dev` working for

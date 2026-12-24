@@ -23,8 +23,15 @@ from domain.pulls import Merged, OpenPull, RepositoryRead, people
 NOTHING_READ = "nothing in it could be read"
 NOT_CONNECTED = "GitHub isn't connected. The README says how to connect it."
 #: What an installed GitHub App has to be allowed. No file is read: GitHub asks for `contents` before
-#: it says which branch is the default.
-READ = {"checks": "read", "contents": "read", "metadata": "read", "pull_requests": "read", "statuses": "read"}
+#: it says which branch is the default. `actions` tells whether a cancelled check's workflow has run again.
+READ = {
+    "actions": "read",
+    "checks": "read",
+    "contents": "read",
+    "metadata": "read",
+    "pull_requests": "read",
+    "statuses": "read",
+}
 #: Every page is read: GitHub's own rate limit is the only one.
 ALL_PAGES = sys.maxsize
 #: GitHub's words for "a merge would be accepted" (`unstable`: a check that isn't required
@@ -106,7 +113,7 @@ async def _open(gh: GitHubClient, name: str, gaps: list[Gap]) -> tuple[OpenPull,
         if pull.draft:
             continue
         for gap in pull.gaps:
-            # Which workflow run a check belongs to isn't used here.
+            # Without the workflow run a cancelled check only stays listed longer than it has to.
             if gap.fact != "workflow_runs":
                 partly.setdefault(gap.fact, []).append(pull.number)
                 reasons.setdefault(gap.fact, gap.reason)
@@ -125,8 +132,8 @@ async def _open(gh: GitHubClient, name: str, gaps: list[Gap]) -> tuple[OpenPull,
 def open_pull(pull: PullRequestFacts) -> OpenPull:
     held = {check.name for check in pull.checks.failed if check.conclusion == "action_required"}
     failed = {check.name for check in pull.checks.failed if check.conclusion not in ("action_required", "cancelled")}
-    # GitHub keeps a cancelled check beside those of a later run. Nothing read here says whether that run
-    # was of the same workflow, so it is never taken for one that has passed since.
+    # GitHub keeps a cancelled check beside those of a later run. Cayu leaves it out of `failed` when that run
+    # was of the same workflow and started in the same way, and never when it can't tell.
     cancelled = {check.name for check in pull.checks.failed if check.conclusion == "cancelled"} - failed
     asked = set(pull.requested_reviewers)
     others = [review for review in pull.reviews if review.author != pull.author]

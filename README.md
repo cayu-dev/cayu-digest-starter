@@ -72,7 +72,7 @@ Copy `.env.example` to `.env`, which git ignores, and set:
 - `DIGEST_REPOSITORIES`: the repositories to read, such as `example/web,example/api`.
 - `GITHUB_TOKEN`: if you use GitHub's command line, `gh auth token` prints one that works for every repository you can read. Fine-grained
   tokens have no permission for checks, so with one the digest can't tell which checks fail. For a narrower key, use a GitHub App
-  (`GITHUB_APP_ID` and `GITHUB_APP_PRIVATE_KEY`) that may read checks, commit statuses, contents and pull requests.
+  (`GITHUB_APP_ID` and `GITHUB_APP_PRIVATE_KEY`) that may read Actions, checks, commit statuses, contents and pull requests.
   The digest reads no files, but without "contents" GitHub doesn't say which branch is the default, and nothing of the repository is read.
 - `CAYU_PROVIDER` and that provider's key, for the opening, if you want one. OpenRouter also needs `CAYU_MODEL`, and Cayu Gateway `CAYU_GATEWAY_BASE_URL`.
 
@@ -110,8 +110,8 @@ spent is in the Developer dashboard, linked from the page.
 - The help desk's number in the example is made up, to show that a digest can hold numbers. The GitHub part only counts what is open.
 - A wait for a review counts from the reviewer's own last review, or from when the pull request was opened if they gave none: GitHub's list
   doesn't say when someone was asked. For a reviewer who was asked late, the wait shown is too long.
-- A cancelled check stays listed, as cancelled, even when a later run has passed: from what is read it can't tell whether that was the same
-  workflow. A new commit clears it.
+- A cancelled check stays listed, as cancelled, until the same workflow runs again on that commit, started in the same way. Then that run's
+  checks count, even if it had other jobs. A new commit clears it too.
 - It names people by their GitHub login, and never asks a bot to act.
 
 ## Put it on Cayu Cloud
@@ -132,8 +132,8 @@ uv run cayu cloud connections add github-app --name team-github \
   --credential app_id=YOUR_APP_ID --credential private_key=@data/app.private-key.pem
 uv run cayu cloud connections bind github team-github --application cayu-digest-starter \
   --repository example/web --repository example/api \
-  --scope checks:read --scope contents:read --scope metadata:read \
-  --scope pull_requests:read --scope statuses:read
+  --scope actions:read --scope checks:read --scope contents:read \
+  --scope metadata:read --scope pull_requests:read --scope statuses:read
 uv run cayu cloud env set DIGEST_REPOSITORIES=example/web,example/api --application cayu-digest-starter
 ```
 

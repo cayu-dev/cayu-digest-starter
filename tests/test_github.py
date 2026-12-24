@@ -140,10 +140,26 @@ def test_a_cancelled_check_is_named_as_that_even_beside_one_that_passed():
         return pull.failed_checks, pull.cancelled_checks
 
     cancelled = _check("test", "CANCELLED")
-    # The one that passed may be another workflow's, so the cancelled one is never dropped.
+    # The one that passed may be another workflow's, so the cancelled one stays.
     assert read(cancelled, _check("test", "SUCCESS")) == ((), ("test",))
     assert read(cancelled, _check("lint", "FAILURE")) == (("lint",), ("test",))
     assert read(cancelled, _check("test", "FAILURE")) == (("test",), ())
+
+
+def test_a_cancelled_check_goes_once_the_same_workflow_has_run_again():
+    def ran(name, conclusion, run, *, event="pull_request", workflow=7):
+        check = _check(name, conclusion)
+        check["databaseId"] = run
+        check["checkSuite"]["workflowRun"] = {"databaseId": run, "event": event, "workflow": {"databaseId": workflow}}
+        return check
+
+    def cancelled(*checks):
+        return _read(_github(opened=[_node(1, checks=list(checks))])).open[0].cancelled_checks
+
+    first = ran("test", "CANCELLED", 1)
+    assert cancelled(first, ran("test", "SUCCESS", 2)) == ()
+    assert cancelled(first, ran("test", "SUCCESS", 2, workflow=8)) == ("test",)
+    assert cancelled(first, ran("test", "SUCCESS", 2, event="workflow_dispatch")) == ("test",)
 
 
 def test_each_reviewer_asked_again_waits_from_their_own_last_review():
@@ -206,3 +222,5 @@ def test_the_client_refuses_every_write(monkeypatch):
     assert github.connect().read_only and all(level == "read" for level in github.READ.values())
     # Without it GitHub refuses to name the default branch, and nothing of the repository is read.
     assert github.READ["contents"] == "read"
+    # Without it no cancelled check is ever known to have been replaced.
+    assert github.READ["actions"] == "read"

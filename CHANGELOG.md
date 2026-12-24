@@ -2,6 +2,21 @@
 
 Each version says what changed and how to bring it into a copy you have already made.
 
+## 0.1.2
+
+- The template uses Cayu 0.33.0.
+- **A cancelled check stayed listed even when a later run had passed.** Now it goes once the same workflow has run again on that commit, started in
+  the same way. Then the later run's checks count.
+
+### In your copy
+
+1. Move to Cayu 0.33.0 as `AGENTS.md` says under "To follow a newer Cayu".
+2. If you use a GitHub App, give it the repository permission "Actions", to read, and accept the change where the App is installed. Only then
+   add `"actions": "read"` to `READ` in `integrations/github.py`: GitHub refuses a key that asks for more than the App may do. On Cayu
+   Cloud, bind the connection again with `--scope actions:read` beside the others. Without this permission a cancelled check stays listed
+   as before. With a token from GitHub's command line there is nothing to do.
+3. Take over the test about it in `tests/test_github.py`, and the line about cancelled checks in the README if you kept that.
+
 ## 0.1.1
 
 - **A GitHub App with the permissions the README named could read nothing.** GitHub asks for "contents" before it says which branch is the

@@ -34,7 +34,7 @@ class OpenPull:
     assignees: tuple[str, ...] = ()
     conflict: bool = False
     failed_checks: tuple[str, ...] = ()
-    #: Checks that were cancelled. One may have passed in a later run since: GitHub's list doesn't tell.
+    #: Checks that were cancelled, and that no later run of the same workflow replaced.
     cancelled_checks: tuple[str, ...] = ()
     #: Checks GitHub won't start until a maintainer allows them, as for a first contribution.
     held_checks: tuple[str, ...] = ()
